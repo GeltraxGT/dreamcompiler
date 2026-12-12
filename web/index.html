@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DreamCompiler — profile-guided specialisation demo</title>
+<meta name="description" content="Labelled simulation of DreamCompiler: profiling, branch pruning, guards, deopt and rollback.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="loading" role="status" aria-live="polite">
+  <p class="loading-title">Loading DreamCompiler demo…</p>
+  <p>Preparing the profiler simulation.</p>
+  <div class="loading-bar" aria-hidden="true"><span></span></div>
+</div>
+
+<header class="site-header">
+  <p class="eyebrow">DreamCompiler · research example · not a production JIT</p>
+  <h1>Code that rewrites itself — when the profile earns it</h1>
+  <p class="lede">
+    A labelled <strong>simulation</strong> mirroring the real DreamCompiler rules:
+    profile first, specialise at 50 calls, prune branches only at ≥95% over
+    ≥20 observations, guard every assumption, deopt on guard failure, and
+    roll back after 8 deopts until reset.
+  </p>
+</header>
+
+<main id="app" aria-busy="true">
+  <section class="panel" aria-labelledby="controls-heading">
+    <h2 id="controls-heading">1 · Shape the input profile</h2>
+    <label for="skew-slider">
+      Input skew — share of hot-profile inputs
+      (<span id="skew-value">98%</span> member, small quantity)
+    </label>
+    <input id="skew-slider" type="range" min="0" max="100" step="1" value="98"
+           aria-describedby="skew-help">
+    <p id="skew-help" class="help">
+      At 98%, almost every call takes the same branches, so they can be pruned
+      behind guards. Near 50%, no branch reaches 95% and nothing is pruned.
+      Near 2%, the opposite branches become hot. Arrow keys adjust the slider.
+    </p>
+    <div class="button-row">
+      <button id="run-batch" type="button">Run 10 calls <kbd>B</kbd></button>
+      <button id="run-one" type="button">Run 1 call</button>
+      <button id="specialise" type="button">Specialise now (force)</button>
+      <button id="guard-break" type="button">Send guard-breaking input <kbd>G</kbd></button>
+      <button id="reset" type="button">Reset profile <kbd>R</kbd></button>
+    </div>
+    <p class="help">Keyboard: <kbd>B</kbd> run batch, <kbd>G</kbd> guard-breaking input,
+      <kbd>R</kbd> reset. All controls are reachable with Tab.</p>
+    <p id="status-line" role="status" aria-live="polite">State: GENERIC — profiling, not yet hot.</p>
+    <p id="deopt-flash" class="deopt-flash" role="alert" hidden></p>
+  </section>
+
+  <section class="panel" aria-labelledby="code-heading">
+    <h2 id="code-heading">2 · The function and its branches</h2>
+    <pre id="code-view" aria-label="Demo function source with branch annotations"><code><span class="code-line">def checkout(qty, member):</span>
+<span class="code-line">    total = qty * 12</span>
+<span class="code-line" id="branch-member">    if member: <span class="branch-tag" id="branch-member-tag">[branch: no profile yet]</span></span>
+<span class="code-line" id="branch-member-then">        total = total - 5</span>
+<span class="code-line" id="branch-member-else">    else:</span>
+<span class="code-line" id="branch-member-else-body">        total = total + 2</span>
+<span class="code-line" id="branch-qty">    if qty &gt; 10: <span class="branch-tag" id="branch-qty-tag">[branch: no profile yet]</span></span>
+<span class="code-line" id="branch-qty-then">        total = total - 10</span>
+<span class="code-line">    return total</span></code></pre>
+    <p class="help">Branch status is written in words — HOT / PRUNED / COLD —
+      never by colour alone.</p>
+    <h3>Profile</h3>
+    <ul id="profile-list">
+      <li id="profile-member">member is True: 0 of 0 calls (—)</li>
+      <li id="profile-qty">qty &gt; 10: 0 of 0 calls (—)</li>
+      <li id="profile-types">types observed: qty int 0/0, member bool 0/0</li>
+    </ul>
+    <h3>Transforms</h3>
+    <ul id="transforms-list">
+      <li>constant-folding: not applied yet</li>
+      <li>branch-pruning: not applied yet</li>
+      <li>type-specialisation: not applied yet</li>
+      <li>inline-cache: not applied — this function has no subscript site, so it is honestly not claimed</li>
+    </ul>
+    <h3>Guards protecting the specialised code</h3>
+    <ul id="guards-list">
+      <li id="guards-empty">No guards yet — nothing has been specialised.</li>
+    </ul>
+  </section>
+
+  <section class="panel" aria-labelledby="stats-heading">
+    <h2 id="stats-heading">3 · Counters</h2>
+    <dl class="stats" id="stats">
+      <div><dt>State</dt><dd id="stat-state">GENERIC</dd></div>
+      <div><dt>Calls</dt><dd id="stat-calls">0</dd></div>
+      <div><dt>Generic calls</dt><dd id="stat-generic">0</dd></div>
+      <div><dt>Specialised calls</dt><dd id="stat-specialised">0</dd></div>
+      <div><dt>Deopts</dt><dd id="stat-deopts">0 / 8 before rollback</dd></div>
+      <div><dt>Rollbacks</dt><dd id="stat-rollbacks">0</dd></div>
+      <div><dt>Last call</dt><dd id="stat-last">—</dd></div>
+    </dl>
+    <h3>Event log</h3>
+    <ol id="event-log" aria-label="Recent simulation events"></ol>
+  </section>
+
+  <section class="panel" aria-labelledby="rules-heading">
+    <h2 id="rules-heading">The rules being mirrored</h2>
+    <ul>
+      <li><strong>Hot threshold:</strong> specialisation is attempted after 50 calls (or when forced).</li>
+      <li><strong>Branch pruning:</strong> only when a branch is ≥95% one way over ≥20 observations; the pruned side is protected by a guard re-checking the condition.</li>
+      <li><strong>Type specialisation:</strong> only when a parameter is ≥95% one type over ≥20 calls, behind a type guard.</li>
+      <li><strong>Deopt:</strong> a guard failure runs that call generically and counts a deopt — the result stays correct.</li>
+      <li><strong>Rollback:</strong> after 8 deopts the specialised code is discarded and the function stays generic until reset. No re-specialisation thrash.</li>
+    </ul>
+    <p class="help">This page is a simulation of those rules in the browser; the
+      real implementation profiles and rewrites the restricted Python subset
+      described in the project contract. Toy subset, interpreter-bound.</p>
+  </section>
+</main>
+
+<footer>
+  <p>DreamCompiler demo · static page, zero external resources · works offline.</p>
+</footer>
+
+<noscript><p class="noscript">This demo needs JavaScript to run the simulation; the rules above still describe it.</p></noscript>
+<script src="app.js"></script>
+</body>
+</html>
