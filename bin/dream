@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""DreamCompiler CLI: `dream demo` and `dream bench`.
+
+Exit codes: 0 success, 2 usage error, 1 runtime failure (including the
+core package not being present yet, pre-integration).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+USAGE = """usage: dream <command> [args]
+
+commands:
+  demo            narrated specialisation/deopt/rollback run (real core)
+  bench [args]    synthetic benchmark; args forwarded to bench/benchmark.py
+                  (e.g. --calls 1000 --repeats 3 --seed 42)
+  --help          show this help
+
+exit codes: 0 success, 2 usage error, 1 runtime failure
+"""
+
+DEMO_SOURCE = """\
+def price(qty, tier):
+    if tier == 1:
+        return qty * (80 + 10)
+    return qty * 120
+"""
+
+
+def _load_core():
+    try:
+        from dreamcompiler import DreamFunction
+    except ImportError as exc:
+        raise RuntimeError(
+            "dreamcompiler core package not found; run after integration "
+            f"merges the core (Slice A) into this repo. (import error: {exc})"
+        ) from exc
+    return DreamFunction
+
+
+def _expected(qty: int, tier: int) -> int:
+    return qty * 90 if tier == 1 else qty * 120
+
+
+def _check(qty: int, tier: int, got) -> None:
+    want = _expected(qty, tier)
+    if got != want:
+        raise RuntimeError(
+            f"correctness invariant broken: price({qty}, {tier}) = {got!r}, "
+            f"expected {want!r}")
+
+
+def _show(label: str, fn) -> None:
+    stats = fn.stats()
+    print(f"{label}")
+    print(f"  state={stats['state']} calls={stats['calls']} "
+          f"generic={stats['generic_calls']} "
+          f"specialised={stats['specialised_calls']} "
+          f"deopts={stats['deopts']} rollbacks={stats['rollbacks']}")
+    print(f"  transforms: {', '.join(stats['transforms']) or '(none)'}")
+    for guard in stats["guards"]:
+        print(f"  guard: {guard}")
+
+
+def cmd_demo() -> int:
+    DreamFunction = _load_core()
+    print("DreamCompiler demo (toy subset, interpreter-bound; see SPEC.md)")
+    print("\nSource:\n" + DEMO_SOURCE)
+
+    fn = DreamFunction(DEMO_SOURCE)
+    print("Phase 1: 120 calls, always tier=1 (profile is skewed)...")
+    for qty in range(120):
+        _check(qty, 1, fn(qty, 1))
+    _show("After the hot phase:", fn)
+    if fn.specialised_source:
+        print("  specialised source:")
+        for line in fn.specialised_source.splitlines():
+            print(f"    {line}")
+
+    print("\nPhase 2: the profile lies — tier=2 calls break the guard...")
+    for qty in range(12):
+        _check(qty, 2, fn(qty, 2))
+        stats = fn.stats()
+        print(f"  price({qty}, 2) ok; state={stats['state']} "
+              f"deopts={stats['deopts']} rollbacks={stats['rollbacks']}")
+        if stats["state"] == "rolled_back":
+            print("  rolled back: specialised code discarded, generic "
+                  "until reset()")
+            break
+    _show("After guard failures:", fn)
+
+    print("\nPhase 3: reset() clears the profile; the cycle can start again.")
+    fn.reset()
+    _check(5, 1, fn(5, 1))
+    _show("After reset + 1 call:", fn)
+    print("\nEvery result matched the generic semantics, including the "
+          "guard-failure calls.")
+    return 0
+
+
+def cmd_bench(argv) -> int:
+    bench_path = REPO_ROOT / "bench" / "benchmark.py"
+    spec = importlib.util.spec_from_file_location("dream_benchmark",
+                                                  bench_path)
+    if spec is None or spec.loader is None:
+        print(f"error: cannot load {bench_path}", file=sys.stderr)
+        return 1
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.main(argv)
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print(USAGE, file=sys.stderr)
+        return 2
+    command, rest = argv[0], argv[1:]
+    if command in ("--help", "-h", "help"):
+        print(USAGE)
+        return 0
+    if command == "demo":
+        if rest:
+            print(f"error: demo takes no arguments\n\n{USAGE}",
+                  file=sys.stderr)
+            return 2
+        try:
+            return cmd_demo()
+        except RuntimeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+    if command == "bench":
+        try:
+            return cmd_bench(rest)
+        except SystemExit as exc:  # argparse usage errors / --help
+            return int(exc.code or 0)
+    print(f"error: unknown command {command!r}\n\n{USAGE}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
