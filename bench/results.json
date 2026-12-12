@@ -1,1 +1,129 @@
-{"note":"No numbers yet. Generated at integration by running `python3 bench/benchmark.py` against the real dreamcompiler core (Slice A). This placeholder intentionally contains no benchmark results; do not hand-write numbers here.","status":"placeholder","synthetic":true,"workloads":[]}
+{
+  "status": "measured",
+  "synthetic": true,
+  "note": "Synthetic seeded workloads. Speedups are relative to DreamCompiler's own generic interpreter, not CPython. Speedup < 1.0 means specialisation lost; uniform and phase-shift are expected to lose or break even.",
+  "seed": 20261212,
+  "calls_per_workload": 3000,
+  "repeats": 3,
+  "timing": "minimum of repeats; perf_counter; end-to-end includes profiling + compile amortised over calls",
+  "python": "3.12.3",
+  "platform": "Linux-7.0.0-56-generic-x86_64-with-glibc2.39",
+  "workloads": [
+    {
+      "name": "branch-skew",
+      "description": "tier==1 on ~98% of calls; looped branchy arithmetic",
+      "expectation": "specialisation should help (branch-pruning)",
+      "calls": 3000,
+      "generic_ms": 362.624,
+      "end_to_end_ms": 336.533,
+      "steady_state_ms": 350.455,
+      "speedup_end_to_end": 1.078,
+      "speedup_steady_state": 1.035,
+      "compile_ms": 0.906,
+      "deopts": 8,
+      "deopt_rate": 0.002667,
+      "rollbacks": 1,
+      "end_to_end_state": "rolled_back",
+      "steady_state_state": "rolled_back",
+      "transforms": [],
+      "guards": [],
+      "correctness_verified": true
+    },
+    {
+      "name": "type-and-constant",
+      "description": "int-only polynomial with foldable constant subexpressions",
+      "expectation": "specialisation should help (type + constant folding)",
+      "calls": 3000,
+      "generic_ms": 681.001,
+      "end_to_end_ms": 189.763,
+      "steady_state_ms": 184.109,
+      "speedup_end_to_end": 3.589,
+      "speedup_steady_state": 3.699,
+      "compile_ms": 0.864,
+      "deopts": 0,
+      "deopt_rate": 0.0,
+      "rollbacks": 0,
+      "end_to_end_state": "specialised",
+      "steady_state_state": "specialised",
+      "transforms": [
+        "constant-folding",
+        "type-specialisation"
+      ],
+      "guards": [
+        "type guard: type(x) is int"
+      ],
+      "correctness_verified": true
+    },
+    {
+      "name": "inline-cache",
+      "description": "same dict, key 'rate' on ~97% of calls",
+      "expectation": "specialisation may help (inline-cache, if applied)",
+      "calls": 3000,
+      "generic_ms": 284.378,
+      "end_to_end_ms": 71.761,
+      "steady_state_ms": 67.938,
+      "speedup_end_to_end": 3.963,
+      "speedup_steady_state": 4.186,
+      "compile_ms": 0.557,
+      "deopts": 0,
+      "deopt_rate": 0.0,
+      "rollbacks": 0,
+      "end_to_end_state": "specialised",
+      "steady_state_state": "specialised",
+      "transforms": [
+        "type-specialisation",
+        "inline-cache"
+      ],
+      "guards": [
+        "type guard: type(table) is dict",
+        "type guard: type(key) is str",
+        "inline cache: subscript at line 4 hot key 'rate'; per-call cache guarded by container identity + key equality (miss = normal lookup)"
+      ],
+      "correctness_verified": true
+    },
+    {
+      "name": "uniform",
+      "description": "branch and arg type alternate 50/50; nothing is predictable",
+      "expectation": "specialisation should NOT help; end-to-end may lose",
+      "calls": 3000,
+      "generic_ms": 362.826,
+      "end_to_end_ms": 135.326,
+      "steady_state_ms": 131.062,
+      "speedup_end_to_end": 2.681,
+      "speedup_steady_state": 2.768,
+      "compile_ms": 0.85,
+      "deopts": 0,
+      "deopt_rate": 0.0,
+      "rollbacks": 0,
+      "end_to_end_state": "specialised",
+      "steady_state_state": "specialised",
+      "transforms": [
+        "type-specialisation"
+      ],
+      "guards": [
+        "type guard: type(tier) is int"
+      ],
+      "correctness_verified": true
+    },
+    {
+      "name": "phase-shift",
+      "description": "tier==1 for 60% of calls, then tier==2 forever",
+      "expectation": "deopts then rollback; end-to-end may lose",
+      "calls": 3000,
+      "generic_ms": 352.627,
+      "end_to_end_ms": 205.576,
+      "steady_state_ms": 199.855,
+      "speedup_end_to_end": 1.715,
+      "speedup_steady_state": 1.764,
+      "compile_ms": 0.814,
+      "deopts": 8,
+      "deopt_rate": 0.002667,
+      "rollbacks": 1,
+      "end_to_end_state": "rolled_back",
+      "steady_state_state": "rolled_back",
+      "transforms": [],
+      "guards": [],
+      "correctness_verified": true
+    }
+  ]
+}
